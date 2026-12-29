@@ -56,6 +56,49 @@ jobs:
               anchor = '#include <io.h>\n#else'
               assert anchor in s, 'moe-slot anchor missing'
               p.write_text(s.replace(anchor, '#include <io.h>\n' + shim + '#else', 1), encoding='utf-8')
+          # 3) omni-ios.cpp probe uses POSIX open/pread/lseek/close unguarded
+          p = pathlib.Path('omni/tools/omni/omni-ios.cpp'); s = p.read_text(encoding='utf-8')
+          if 'omni_win_shim' not in s:
+              shim = """
+          #ifdef _WIN32
+          // omni_win_shim
+          #include <fcntl.h>
+          #include <io.h>
+          #define WIN32_LEAN_AND_MEAN
+          #define NOMINMAX
+          #include <windows.h>
+          typedef ptrdiff_t ssize_t;
+          #undef O_RDONLY
+          #define O_RDONLY (_O_RDONLY | _O_BINARY)
+          #define open _open
+          #define lseek _lseeki64
+          #define close _close
+          static inline ssize_t pread(int fd, void * buf, size_t len, int64_t off) {
+              HANDLE h = (HANDLE) _get_osfhandle(fd);
+              if (h == INVALID_HANDLE_VALUE) return -1;
+              OVERLAPPED ov = {};
+              ov.Offset = (DWORD) (off & 0xffffffff);
+              ov.OffsetHigh = (DWORD) ((uint64_t) off >> 32);
+              DWORD got = 0;
+              DWORD want = (DWORD) (len > 0x40000000 ? 0x40000000 : len);
+              if (!ReadFile(h, buf, want, &got, &ov)) return -1;
+              return (ssize_t) got;
+          }
+          #endif
+          """
+              anchor = '#include <unistd.h>\n#endif'
+              assert anchor in s, 'omni-ios anchor missing'
+              p.write_text(s.replace(anchor, anchor + shim, 1), encoding='utf-8')
+          # 4) server-omni.cpp unguarded unistd.h + getpid
+          p = pathlib.Path('omni/tools/server/server-omni.cpp'); s = p.read_text(encoding='utf-8')
+          if '_getpid' not in s:
+              assert '#include <unistd.h>' in s, 'server-omni anchor missing'
+              p.write_text(s.replace('#include <unistd.h>', '#ifdef _WIN32\n#include <process.h>\n#define getpid _getpid\n#else\n#include <unistd.h>\n#endif', 1), encoding='utf-8')
+          # 5) ws_handler.cpp unguarded unistd.h (unused on Windows)
+          p = pathlib.Path('omni/tools/server/ws_handler.cpp'); s = p.read_text(encoding='utf-8')
+          if '#ifndef _WIN32\n#include <unistd.h>' not in s:
+              assert '#include <unistd.h>' in s, 'ws_handler anchor missing'
+              p.write_text(s.replace('#include <unistd.h>', '#ifndef _WIN32\n#include <unistd.h>\n#endif', 1), encoding='utf-8')
           print('patched')
           '@ | python -
 
