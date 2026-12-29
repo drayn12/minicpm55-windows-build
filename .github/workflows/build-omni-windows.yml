@@ -28,12 +28,12 @@ jobs:
           @'
           import pathlib, sys
           # 1) llama-mmap.h uses std::string without <string>
-          p = pathlib.Path('omni/src/llama-mmap.h'); s = p.read_text()
+          p = pathlib.Path('omni/src/llama-mmap.h'); s = p.read_text(encoding='utf-8')
           if '#include <string>' not in s:
               assert '#include <cstdio>' in s, 'mmap anchor missing'
-              p.write_text(s.replace('#include <cstdio>', '#include <cstdio>\n#include <string>', 1))
+              p.write_text(s.replace('#include <cstdio>', '#include <cstdio>\n#include <string>', 1), encoding='utf-8')
           # 2) llama-moe-slot.cpp uses POSIX pread/iovec/ssize_t unguarded on Windows
-          p = pathlib.Path('omni/src/llama-moe-slot.cpp'); s = p.read_text()
+          p = pathlib.Path('omni/src/llama-moe-slot.cpp'); s = p.read_text(encoding='utf-8')
           if 'struct iovec { void * iov_base' not in s:
               shim = '''
           #define WIN32_LEAN_AND_MEAN
@@ -55,7 +55,7 @@ jobs:
           '''
               anchor = '#include <io.h>\n#else'
               assert anchor in s, 'moe-slot anchor missing'
-              p.write_text(s.replace(anchor, '#include <io.h>\n' + shim + '#else', 1))
+              p.write_text(s.replace(anchor, '#include <io.h>\n' + shim + '#else', 1), encoding='utf-8')
           print('patched')
           '@ | python -
 
