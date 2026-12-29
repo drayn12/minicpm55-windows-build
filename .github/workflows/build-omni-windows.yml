@@ -22,6 +22,43 @@ jobs:
         with:
           cuda_version: '12.4'
 
+      - name: Patch upstream Windows build breaks
+        shell: pwsh
+        run: |
+          @'
+          import pathlib, sys
+          # 1) llama-mmap.h uses std::string without <string>
+          p = pathlib.Path('omni/src/llama-mmap.h'); s = p.read_text()
+          if '#include <string>' not in s:
+              assert '#include <cstdio>' in s, 'mmap anchor missing'
+              p.write_text(s.replace('#include <cstdio>', '#include <cstdio>\n#include <string>', 1))
+          # 2) llama-moe-slot.cpp uses POSIX pread/iovec/ssize_t unguarded on Windows
+          p = pathlib.Path('omni/src/llama-moe-slot.cpp'); s = p.read_text()
+          if 'struct iovec { void * iov_base' not in s:
+              shim = '''
+          #define WIN32_LEAN_AND_MEAN
+          #define NOMINMAX
+          #include <windows.h>
+          struct iovec { void * iov_base; size_t iov_len; };
+          typedef ptrdiff_t ssize_t;
+          static inline ssize_t pread(int fd, void * buf, size_t len, int64_t off) {
+              HANDLE h = (HANDLE) _get_osfhandle(fd);
+              if (h == INVALID_HANDLE_VALUE) return -1;
+              OVERLAPPED ov = {};
+              ov.Offset = (DWORD) (off & 0xffffffff);
+              ov.OffsetHigh = (DWORD) ((uint64_t) off >> 32);
+              DWORD got = 0;
+              DWORD want = (DWORD) (len > 0x40000000 ? 0x40000000 : len);
+              if (!ReadFile(h, buf, want, &got, &ov)) return -1;
+              return (ssize_t) got;
+          }
+          '''
+              anchor = '#include <io.h>\n#else'
+              assert anchor in s, 'moe-slot anchor missing'
+              p.write_text(s.replace(anchor, '#include <io.h>\n' + shim + '#else', 1))
+          print('patched')
+          '@ | python -
+
       - name: Install Ninja
         run: choco install ninja -y
 
