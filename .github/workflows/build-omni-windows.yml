@@ -99,6 +99,12 @@ jobs:
           if '#ifndef _WIN32\n#include <unistd.h>' not in s:
               assert '#include <unistd.h>' in s, 'ws_handler anchor missing'
               p.write_text(s.replace('#include <unistd.h>', '#ifndef _WIN32\n#include <unistd.h>\n#endif', 1), encoding='utf-8')
+          # 6) vision.cpp: GCC format attribute + constexpr lambda capture (MSVC)
+          p = pathlib.Path('omni/tools/omni/vision.cpp'); s = p.read_text(encoding='utf-8')
+          s = s.replace('static void vtrace(const char * fmt, ...) __attribute__((format(printf, 1, 2)));',
+                        '#ifndef _MSC_VER\nstatic void vtrace(const char * fmt, ...) __attribute__((format(printf, 1, 2)));\n#else\nstatic void vtrace(const char * fmt, ...);\n#endif')
+          s = s.replace('auto clip8 = [](int32_t v)', 'auto clip8 = [precision_bits](int32_t v)')
+          p.write_text(s, encoding='utf-8')
           print('patched')
           '@ | python -
 
