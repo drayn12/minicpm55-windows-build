@@ -150,7 +150,7 @@ jobs:
             -DGGML_CUDA=ON ^
             -DCMAKE_CUDA_ARCHITECTURES=86 ^
             -DLLAMA_BUILD_SERVER=ON ^
-            -DLLAMA_BUILD_BORINGSSL=ON
+            -DLLAMA_OPENSSL=OFF
           cmake --build omni\build --config Release -j %NUMBER_OF_PROCESSORS% -t llama-omni-server llama-omni-cli
 
       - name: Package
