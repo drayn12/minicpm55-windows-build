@@ -105,6 +105,35 @@ jobs:
                         '#ifndef _MSC_VER\nstatic void vtrace(const char * fmt, ...) __attribute__((format(printf, 1, 2)));\n#else\nstatic void vtrace(const char * fmt, ...);\n#endif')
           s = s.replace('auto clip8 = [](int32_t v)', 'auto clip8 = [precision_bits](int32_t v)')
           p.write_text(s, encoding='utf-8')
+          # 7) ws_handler.cpp: readlink/mkstemp/write/close/unlink POSIX use
+          p = pathlib.Path('omni/tools/server/ws_handler.cpp'); s = p.read_text(encoding='utf-8')
+          if 'ws_win_shim' not in s:
+              shim = """
+          #ifdef _WIN32
+          // ws_win_shim
+          #include <io.h>
+          #define WIN32_LEAN_AND_MEAN
+          #define NOMINMAX
+          #include <windows.h>
+          typedef ptrdiff_t ssize_t;
+          static inline int mkstemp(char * tmpl) {
+              if (_mktemp_s(tmpl, strlen(tmpl) + 1) != 0) return -1;
+              return _open(tmpl, _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY, 0600);
+          }
+          #endif
+          """
+              anchor = '#ifndef _WIN32\n#include <unistd.h>\n#endif'
+              assert anchor in s, 'ws shim anchor missing'
+              s = s.replace(anchor, anchor + shim, 1)
+              s = s.replace('#else\n    {\n        char buf[FILENAME_MAX];\n        const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);',
+                            '#elif defined(_WIN32)\n    {\n        char buf[FILENAME_MAX];\n        const DWORD n = GetModuleFileNameA(nullptr, buf, sizeof(buf));\n        if (n > 0 && n < sizeof(buf)) { exe_dir = fs::path(buf).parent_path().string(); }\n    }\n#else\n    {\n        char buf[FILENAME_MAX];\n        const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);')
+              s = s.replace('const char * tmp = std::getenv("TMPDIR");\n        std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") +',
+                            'std::string pattern = fs::temp_directory_path().string() +')
+              s = s.replace('const ssize_t w = write(fd, data + off, len - off);',
+                            'const ssize_t w = _write(fd, data + off, (unsigned int) (len - off));')
+              s = s.replace('close(fd);', '_close(fd);')
+              s = s.replace('unlink(path.data());', '_unlink(path.data());')
+              p.write_text(s, encoding='utf-8')
           print('patched')
           '@ | python -
 
